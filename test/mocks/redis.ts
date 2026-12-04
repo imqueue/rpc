@@ -40,6 +40,8 @@ export class RedisClientMock extends EventEmitter {
     private static __clientList: any = {};
     private __rt: any;
     private static __keys: any = {};
+    // when each key set with an expiry lapses, in ms since the epoch
+    private static __expires: Map<string, number> = new Map();
     private static __scripts: any = {};
     private __name: string = '';
     private static __ids: number = 0;
@@ -108,19 +110,37 @@ export class RedisClientMock extends EventEmitter {
         }
 
         RedisClientMock.__keys[key] = val;
+        RedisClientMock.__expires.delete(key);
 
         if (typeof units === 'string' && typeof expire === 'number') {
             if (units === 'EX') {
                 expire *= 1000;
             }
+            RedisClientMock.__expires.set(key, Date.now() + expire);
             setTimeout(() => {
                 delete RedisClientMock.__keys[key];
+                RedisClientMock.__expires.delete(key);
             }, expire);
         }
 
         const cb = args.pop();
         typeof cb === 'function' && cb(null, 1);
         return true;
+    }
+
+    /**
+     * Answers as the broker does: -2 for a missing key, -1 for a key with no
+     * expiry, otherwise the ms left. @imqueue/core >= 3.12.0 reads it to tell
+     * an expiring watcher lock from one left behind by a dead owner.
+     */
+    public async pttl(key: string): Promise<number> {
+        if (RedisClientMock.__keys[key] === undefined) {
+            return -2;
+        }
+
+        const at = RedisClientMock.__expires.get(key);
+
+        return at === undefined ? -1 : Math.max(at - Date.now(), 0);
     }
 
     public async get(...args: any[]): Promise<string> {
@@ -323,6 +343,7 @@ export class RedisClientMock extends EventEmitter {
         for (let key of args) {
             if (self.__keys[key] !== undefined) {
                 delete self.__keys[key];
+                self.__expires.delete(key);
                 count++;
             }
             if (self.__queues__[key] !== undefined) {
