@@ -69,6 +69,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { type IMQBeforeCall, type IMQAfterCall } from './IMQRPCOptions.js';
+import { scopedCallTimeout } from './IMQCallTimeout.js';
 
 // CommonJS require scoped to this module: resolves the typescript package
 // and loads generated CommonJS client modules from the ESM host
@@ -327,7 +328,8 @@ export abstract class IMQClient extends EventEmitter {
      * instances — `err instanceof Error` is false, and `err.stack` describes the
      * remote process. The code is `IMQ_RPC_CALL_ERROR` for a service-side failure
      * and `IMQ_RPC_CALL_TIMEOUT` once {@link IMQClientOptions.callTimeout} elapses
-     * (plus any requested delay). With `callTimeout` unset — the default — a hung
+     * (plus any requested delay), or the limit of the innermost
+     * {@link withCallTimeout} scope the call is made in. With `callTimeout` unset — the default — a hung
      * service leaves the promise pending indefinitely.
      *
      * `beforeCall` and `afterCall` hook failures are logged as warnings and
@@ -387,7 +389,7 @@ export abstract class IMQClient extends EventEmitter {
             }
         }
 
-        const callTimeout = this.options.callTimeout;
+        const callTimeout = scopedCallTimeout() ?? this.options.callTimeout;
         const local =
             !delayed && this.options.local !== false
                 ? localService(to)

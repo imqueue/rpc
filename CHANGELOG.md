@@ -14,6 +14,10 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Added
 
+- **`withCallTimeout(ms, fn)`.** Every client call made inside `fn`, on any
+  client and after any `await`, uses `ms` as its time limit in place of the
+  client's `callTimeout`; the innermost scope wins. Outside a scope nothing
+  changes.
 - **`echoRequest` service option.** With `false`, a reply's `request` is
   only `from` and `method`, and an error reply carries no `args`, so a
   large argument is not sent back to its caller. The service's hooks and its
