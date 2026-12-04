@@ -101,6 +101,9 @@ export interface IMQRPCError extends JsonObject {
      * array — parse it before use.
      *
      * @remarks
+     * Absent from an error reply when the service sets
+     * `echoRequest: false`; the service's own log still has it.
+     *
      * This embeds every argument value in the error, which is also written to the
      * service log, so treat it as potentially sensitive. Serialization of this field
      * is not guarded: constructing an error throws if `args` is not

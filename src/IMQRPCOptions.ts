@@ -199,6 +199,27 @@ export interface IMQServiceOptions extends IMQOptions {
      */
     wrapCall?: IMQWrapCall<IMQService>;
     /**
+     * Whether a reply carries back the whole request it answers.
+     *
+     * @defaultValue true
+     *
+     * @remarks
+     * By default a reply echoes the request in full, every argument value
+     * included, and an error reply also carries the arguments in
+     * {@link IMQRPCError.args}. A caller with a large argument receives it
+     * back with every answer. Set `false` and the reply's
+     * {@link IMQRPCResponse.request} holds only `from` and `method`, and an
+     * error reply has no `args`. That is all a client reads from a reply it
+     * cannot match to a call, which it re-emits by method name, so clients of
+     * any version read these replies as before.
+     *
+     * Only what is sent changes. The service's own `beforeCall`, `wrapCall`
+     * and `afterCall` hooks, and its log of a failed call, still see the full
+     * request and arguments. A call answered in-process gets the same trimmed
+     * reply as a queued one.
+     */
+    echoRequest?: boolean;
+    /**
      * Drain in-flight requests before shutting down on `SIGTERM`/`SIGINT`
      * instead of exiting on a fixed timer.
      *

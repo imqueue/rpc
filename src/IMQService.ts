@@ -601,7 +601,7 @@ export abstract class IMQService {
 
         await afterCall(request, response, this);
 
-        return response;
+        return outgoing(response, this);
     }
 
     private async respond(
@@ -957,11 +957,46 @@ export async function send(
     response: IMQRPCResponse,
     service: IMQService,
 ): Promise<string> {
-    const id = await (service as any).imq.send(request.from, response);
+    const id = await (service as any).imq.send(
+        request.from,
+        outgoing(response, service),
+    );
 
     await afterCall(request, response, service);
 
     return id;
+}
+
+/**
+ * The reply as it leaves the service: the response itself, or, under
+ * `echoRequest: false`, a copy whose request is only `from` and `method`
+ * and whose error carries no arguments.
+ *
+ * @param response - the response the service's hooks see
+ * @param service - the service answering
+ * @returns what is sent to the caller
+ */
+function outgoing(
+    response: IMQRPCResponse,
+    service: IMQService,
+): IMQRPCResponse {
+    if (service.options.echoRequest !== false) {
+        return response;
+    }
+
+    const { from, method } = response.request;
+    const trimmed: IMQRPCResponse = {
+        ...response,
+        request: { from, method } as IMQRPCResponse['request'],
+    };
+
+    if (response.error) {
+        const { args: _args, ...error } = response.error;
+
+        trimmed.error = error as IMQRPCResponse['error'];
+    }
+
+    return trimmed;
 }
 
 /**

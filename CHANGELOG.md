@@ -12,6 +12,14 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+### Added
+
+- **`echoRequest` service option.** With `false`, a reply's `request` is
+  only `from` and `method`, and an error reply carries no `args`, so a
+  large argument is not sent back to its caller. The service's hooks and its
+  log still see the full request, and a call served in process is trimmed the
+  same way. Defaults to `true`, today's replies.
+
 ### Fixed
 
 - **A client honours `handleSignals: false`.** `IMQClient` installed its own
