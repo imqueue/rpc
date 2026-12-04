@@ -368,6 +368,9 @@ export interface IMQClientOptions extends IMQOptions {
      * Unset by default, which means calls wait indefinitely and a hung or absent
      * service keeps the caller's promise pending forever. Enabling it is recommended
      * for production use.
+     *
+     * {@link withCallTimeout} gives the calls made inside one scope a limit of
+     * their own in place of this one.
      */
     callTimeout?: number;
     /**

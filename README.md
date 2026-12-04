@@ -479,6 +479,27 @@ without it. With 50 callers the client's own sending of 100 KB per call was
 the limit and both modes made about 4,100 calls/s. Each reply shrank from
 about 100 KB to a few hundred bytes.
 
+## A time limit for one piece of work
+
+`callTimeout` is a client's limit for every call it makes. Where one piece of
+work needs a different limit (a report that takes two minutes, a health check
+that must answer in one second), wrap it in `withCallTimeout` rather than
+keeping a second client with another `callTimeout`:
+
+```typescript
+import { withCallTimeout } from '@imqueue/rpc';
+
+const report = await withCallTimeout(120000, () => reports.build(id));
+```
+
+The scope covers every call made inside it, on any client: calls after an
+`await`, in a callback or timer started inside it, and calls an in-process
+service makes while answering one. The innermost scope wins. `0`, a negative
+number or `Infinity` means no limit, as with `callTimeout`; a requested
+delay still adds to the limit. Outside any scope a call works exactly as
+before, and the scope changes nothing that is sent: the limit is the caller's
+alone.
+
 ## Notes
 
 For image containers builds assign machine UUID in `/etc/machine-id` and 
