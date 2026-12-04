@@ -59,12 +59,13 @@ export interface IMQRPCResponse extends JsonObject {
     error: IMQRPCError | null;
     /**
      * The originating request, echoed back in full — method, arguments and
-     * metadata included.
+     * metadata included — or only its `from` and `method` when the service
+     * sets {@link IMQServiceOptions.echoRequest} to `false`.
      *
      * @remarks
      * Always present: the client reads `request.method` when it cannot match the
-     * response to a pending call, in order to re-emit it as an event. Note that
-     * this round-trips every argument value back to the caller.
+     * response to a pending call, in order to re-emit it as an event. Echoed in
+     * full, it round-trips every argument value back to the caller.
      */
     request: IMQRPCRequest;
     /**

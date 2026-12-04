@@ -453,6 +453,32 @@ that loads a service from its own directory loads that service's own
 `@imqueue/rpc` beside its own — so long as both are 3.11 or later.
 `localServiceNames()` lists what a process serves itself.
 
+## Replies without the request
+
+A reply echoes the whole request it answers, every argument included, and an
+error reply also carries the arguments in `error.args`. A caller that sends a
+large argument gets it back with every answer. Start the service with
+`echoRequest: false` and a reply's `request` holds only `from` and
+`method`, and an error reply has no `args`:
+
+~~~typescript
+const service = new UserService({ echoRequest: false });
+~~~
+
+That is all a client reads from a reply. A reply it cannot match to a call is
+re-emitted by `request.method`, which is still there, so clients of any
+version read these replies as before, and services and clients can be
+upgraded in either order. Only what is sent changes: the service's own
+`beforeCall`, `wrapCall` and `afterCall` hooks, and its log of a failed
+call, still see the full request. A call served in process gets the same
+trimmed reply.
+
+On a local Redis 7, with the service in its own process and a 100 KB
+argument, one caller made 1,320–1,380 calls/s with the echo and 1,910–2,660
+without it. With 50 callers the client's own sending of 100 KB per call was
+the limit and both modes made about 4,100 calls/s. Each reply shrank from
+about 100 KB to a few hundred bytes.
+
 ## Notes
 
 For image containers builds assign machine UUID in `/etc/machine-id` and 
