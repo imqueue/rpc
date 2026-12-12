@@ -97,35 +97,53 @@ export class RedisClientMock extends EventEmitter {
         }
     }
 
-    public async set(...args: any[]): Promise<boolean> {
-        let [key, val, units, expire, nx] = args;
+    /**
+     * Drops a key whose expiry passed, as the broker would. Expiry is judged
+     * on read rather than by a timer, so a long TTL never keeps a finished
+     * test process alive.
+     */
+    private static lapse(key: string): void {
+        const at = RedisClientMock.__expires.get(key);
 
-        if (
-            (units === 'NX' || nx === 'NX') &&
-            RedisClientMock.__keys[key] !== undefined
-        ) {
-            const cb = args.pop();
-            typeof cb === 'function' && cb(null, 0);
-            return true;
+        if (at !== undefined && at <= Date.now()) {
+            RedisClientMock.__expires.delete(key);
+            delete RedisClientMock.__keys[key];
+        }
+    }
+
+    /**
+     * Answers as the broker does: `'OK'` when written, `null` when `NX`
+     * found the key taken. @imqueue/core >= 3.12.1 takes its watcher lock with
+     * `SET key token PX ttl NX` and checks for `'OK'`.
+     */
+    public async set(...args: any[]): Promise<'OK' | null> {
+        const self = RedisClientMock;
+        const cb = typeof args.at(-1) === 'function' ? args.pop() : undefined;
+        const [key, val, ...rest] = args;
+        const flags = rest.map((arg: any) => String(arg).toUpperCase());
+        const px = flags.indexOf('PX');
+        const ex = flags.indexOf('EX');
+
+        self.lapse(key);
+
+        if (flags.includes('NX') && self.__keys[key] !== undefined) {
+            this.cbExecute(cb, null, null);
+
+            return null;
         }
 
-        RedisClientMock.__keys[key] = val;
-        RedisClientMock.__expires.delete(key);
+        self.__keys[key] = val;
+        self.__expires.delete(key);
 
-        if (typeof units === 'string' && typeof expire === 'number') {
-            if (units === 'EX') {
-                expire *= 1000;
-            }
-            RedisClientMock.__expires.set(key, Date.now() + expire);
-            setTimeout(() => {
-                delete RedisClientMock.__keys[key];
-                RedisClientMock.__expires.delete(key);
-            }, expire);
+        if (px >= 0) {
+            self.__expires.set(key, Date.now() + Number(rest[px + 1]));
+        } else if (ex >= 0) {
+            self.__expires.set(key, Date.now() + Number(rest[ex + 1]) * 1000);
         }
 
-        const cb = args.pop();
-        typeof cb === 'function' && cb(null, 1);
-        return true;
+        this.cbExecute(cb, null, 'OK');
+
+        return 'OK';
     }
 
     /**
@@ -134,17 +152,80 @@ export class RedisClientMock extends EventEmitter {
      * an expiring watcher lock from one left behind by a dead owner.
      */
     public async pttl(key: string): Promise<number> {
+        RedisClientMock.lapse(key);
+
         if (RedisClientMock.__keys[key] === undefined) {
             return -2;
         }
 
         const at = RedisClientMock.__expires.get(key);
 
-        return at === undefined ? -1 : Math.max(at - Date.now(), 0);
+        return at === undefined ? -1 : at - Date.now();
+    }
+
+    /**
+     * Runs the watcher-lock scripts of @imqueue/core >= 3.12.1, recognised by
+     * the commands they call: take a lock judged abandoned (`pttl`, with or
+     * without `PX`), renew one (`pexpire`) or release one (`del`) — each only
+     * while the key still holds the caller's token. Any other script is a
+     * no-op answering 0.
+     */
+    public async eval(
+        script: string,
+        _n: number,
+        key: string,
+        ...argv: any[]
+    ): Promise<number> {
+        const self = RedisClientMock;
+
+        self.lapse(key);
+
+        const held = self.__keys[key];
+
+        if (/'pttl'/.test(script)) {
+            const withTtl = /'PX'/.test(script);
+            const judged = withTtl ? argv[2] : argv[1];
+
+            if (
+                held === undefined ||
+                self.__expires.has(key) ||
+                held !== judged
+            ) {
+                return 0;
+            }
+
+            self.__keys[key] = argv[0];
+
+            if (withTtl) {
+                self.__expires.set(key, Date.now() + Number(argv[1]));
+            }
+
+            return 1;
+        }
+
+        if (held === undefined || held !== argv[0]) {
+            return 0;
+        }
+
+        if (/'pexpire'/.test(script)) {
+            self.__expires.set(key, Date.now() + Number(argv[1]));
+
+            return 1;
+        }
+
+        if (/'del'/.test(script)) {
+            delete self.__keys[key];
+            self.__expires.delete(key);
+
+            return 1;
+        }
+
+        return 0;
     }
 
     public async get(...args: any[]): Promise<string> {
         const [key] = args;
+        RedisClientMock.lapse(key);
         const val = RedisClientMock.__keys[key];
         const cb = args.pop();
         typeof cb === 'function' && cb(null, val);
@@ -322,6 +403,7 @@ export class RedisClientMock extends EventEmitter {
 
     public exists(...args: any[]): boolean {
         const key = args.shift();
+        RedisClientMock.lapse(key);
         const result = RedisClientMock.__keys[key] !== undefined;
         this.cbExecute(args.pop(), null, result);
         return result;
