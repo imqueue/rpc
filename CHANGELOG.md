@@ -10,6 +10,18 @@ raised `@imqueue/core` floor is how most fixes in the transport reach a service.
 
 This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.14.3] - 2026-12-13
+
+### Fixed
+
+- **A failed metrics scrape no longer ends the process.** The metrics server's
+  handler awaited `queueLength()` with nothing to catch a failure, and the
+  HTTP server ignores the handler's promise, so a rejection was unhandled and
+  fatal. Reading the length fails with `Connection is closed.` whenever a
+  broker's connection closes during a scrape — every time a broker leaves the
+  cluster. The scrape is now answered `503` and the failure logged as a
+  warning; the next scrape is answered as usual.
+
 ## [3.13.0] - 2026-12-04
 
 ### Added

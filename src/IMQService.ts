@@ -913,24 +913,40 @@ export abstract class IMQService {
         this.logger.log('Starting metrics server...');
 
         this.metricsServer = createServer(async (req, res) => {
-            if (req.url === '/metrics') {
-                const length = await this.imq.queueLength();
-                const content =
-                    metricServerOptions.queueLengthFormatter?.(
-                        length,
-                        'queue_length',
-                    ) || String(length);
-
-                res.setHeader('Content-Type', 'text/plain');
-                res.setHeader('Content-Length', Buffer.byteLength(content));
-                res.writeHead(200);
-                res.end(content);
+            if (req.url !== '/metrics') {
+                res.writeHead(404);
+                res.end();
 
                 return;
             }
 
-            res.writeHead(404);
-            res.end();
+            let content: string;
+
+            // the server ignores this handler's promise, so a failure here is an
+            // unhandled rejection that ends the process - and reading the length
+            // fails whenever a broker's connection closes mid-scrape
+            try {
+                const length = await this.imq.queueLength();
+
+                content =
+                    metricServerOptions.queueLengthFormatter?.(
+                        length,
+                        'queue_length',
+                    ) || String(length);
+            } catch (err) {
+                this.logger.warn(
+                    `${this.name}: queue length not read for metrics: ${err}`,
+                );
+                res.writeHead(503);
+                res.end();
+
+                return;
+            }
+
+            res.setHeader('Content-Type', 'text/plain');
+            res.setHeader('Content-Length', Buffer.byteLength(content));
+            res.writeHead(200);
+            res.end(content);
         });
         this.metricsServer.listen(metricServerOptions.port, '0.0.0.0', () => {
             this.logger.info(

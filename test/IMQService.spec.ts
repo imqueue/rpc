@@ -441,6 +441,60 @@ describe('IMQService metrics server', () => {
         }
     });
 
+    it('answers 503, and keeps the process, when the length cannot be read', async () => {
+        const service: any = new TestService(
+            { logger, metricsServer: { enabled: true, port: 0 } },
+            uuid(),
+        );
+        const unhandled: unknown[] = [];
+        const onUnhandled = (reason: unknown) => unhandled.push(reason);
+        let closed = true;
+
+        mock.method(service.imq, 'start', async () => undefined);
+        mock.method(service.imq, 'queueLength', async () => {
+            if (closed) {
+                throw new Error('Connection is closed.');
+            }
+
+            return 3;
+        });
+        process.on('unhandledRejection', onUnhandled);
+
+        await service.startWithMetricsServer();
+
+        const server = service.metricsServer;
+
+        if (!server.listening) {
+            await new Promise(resolve => server.once('listening', resolve));
+        }
+
+        const port = server.address().port;
+
+        try {
+            const failed = await fetch(`http://127.0.0.1:${port}/metrics`);
+
+            assert.equal(failed.status, 503);
+            await failed.text();
+
+            closed = false;
+
+            const answered = await fetch(`http://127.0.0.1:${port}/metrics`);
+
+            assert.equal(answered.status, 200, 'the next scrape is answered');
+            assert.match(await answered.text(), /3/);
+            await new Promise(resolve => setImmediate(resolve));
+            assert.deepEqual(unhandled, [], 'nothing was left unhandled');
+        } finally {
+            process.removeListener('unhandledRejection', onUnhandled);
+            await new Promise(resolve =>
+                server.close(() => resolve(undefined)),
+            );
+            for (const [sig, h] of service.signalHandlers) {
+                process.removeListener(sig, h);
+            }
+        }
+    });
+
     it('does not start a server when metrics are disabled', async () => {
         const service: any = new TestService({ logger }, uuid());
 
